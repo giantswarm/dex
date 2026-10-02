@@ -113,6 +113,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 			s.issuer.TypedAccessTokenClients[clientID] = true
 		}
 	}
+	s.issuer.GroupsPrefix = c.OIDCGroupsPrefix
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,
