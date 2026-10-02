@@ -172,11 +172,14 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		Claims:      tokens.ClaimsFromIdentity(subject.identity),
 		Scopes:      scopes,
 		ConnectorID: subject.connectorID,
-		SessionID:   subject.sessionID,
-		Act:         actor,
-		ScopeClaim:  granted,
-		Audience:    audience,
-		ExpiresAt:   expiresAt,
+		// The issued token carries the groups exactly as the subject token named
+		// them. A subject Dex issued already has the prefix.
+		SkipGroupsPrefix: true,
+		SessionID:        subject.sessionID,
+		Act:              actor,
+		ScopeClaim:       granted,
+		Audience:         audience,
+		ExpiresAt:        expiresAt,
 	}, requestedTokenType(req), granted)
 	if err != nil {
 		return nil, err

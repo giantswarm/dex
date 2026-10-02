@@ -111,6 +111,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		IssuerURL: s.issuerURL,
 	}
 	s.issuer = tokens.NewIssuer(s.storage, c.Signer, s.issuerURL.URL, s.expiryPolicy, rc.now, s.logger)
+	s.issuer.GroupsPrefix = c.OIDCGroupsPrefix
 	if c.IDJAG != nil {
 		// Only a client with an ID-JAG policy can exchange a token for an
 		// ID-JAG, so only its access tokens need a type that the exchange

@@ -82,6 +82,9 @@ type Config struct {
 	// grant for the listed clients.
 	TokenExchangeDelegation []grants.DelegationPolicy
 
+	// If enabled, issued tokens carry every group as "<connector-id>:<group>".
+	OIDCGroupsPrefix bool
+
 	// PKCE configuration
 	PKCE authflow.PKCEConfig
 

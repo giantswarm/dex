@@ -44,6 +44,10 @@ type Authorization struct {
 	// lifetime. A delegated exchange sets it so the issued token never outlives
 	// the subject or actor token it was minted from.
 	ExpiresAt time.Time
+
+	// SkipGroupsPrefix keeps the groups as they are when the Issuer's
+	// GroupsPrefix is set. Token exchange sets it.
+	SkipGroupsPrefix bool
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.
