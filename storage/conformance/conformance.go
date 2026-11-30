@@ -1284,7 +1284,6 @@ func testDeviceTokenCRUD(t *testing.T, s storage.Storage) {
 	// Create a Token
 	d1 := storage.DeviceToken{
 		DeviceCode:          storage.NewID(),
-		ClientID:            "device-client",
 		Status:              "pending",
 		Token:               storage.NewID(),
 		Expiry:              neverExpire,

@@ -192,7 +192,6 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 
 	if err := h.Storage.CreateDeviceToken(ctx, storage.DeviceToken{
 		DeviceCode:          deviceCode,
-		ClientID:            req.clientID,
 		Status:              oauth2.DeviceTokenPending,
 		Expiry:              expireTime,
 		LastRequestTime:     h.Now(),
