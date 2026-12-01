@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
 	gosundheit "github.com/AppsFlyer/go-sundheit"
@@ -239,14 +240,13 @@ func supportedTypes(c *Config) (map[string]bool, []string, error) {
 
 	for _, respType := range c.SupportedResponseTypes {
 		switch respType {
-		case oauth2.ResponseTypeCode, oauth2.ResponseTypeIDToken, oauth2.ResponseTypeCodeIDToken:
-			// continue
-		case oauth2.ResponseTypeToken, oauth2.ResponseTypeCodeToken, oauth2.ResponseTypeIDTokenToken, oauth2.ResponseTypeCodeIDTokenToken:
-			// response_type=token is an implicit flow, let's add it to the discovery info
-			// https://datatracker.ietf.org/doc/html/rfc6749#section-4.2.1
-			allGrants[oauth2.GrantTypeImplicit] = true
+		case oauth2.ResponseTypeCode, oauth2.ResponseTypeIDToken, oauth2.ResponseTypeCodeIDToken,
+			oauth2.ResponseTypeToken, oauth2.ResponseTypeCodeToken, oauth2.ResponseTypeIDTokenToken, oauth2.ResponseTypeCodeIDTokenToken:
 		default:
 			return nil, nil, fmt.Errorf("unsupported response_type %q", respType)
+		}
+		for _, grantType := range oauth2.AuthorizationGrantTypes("", strings.Fields(respType)) {
+			allGrants[grantType] = true
 		}
 		responseTypes[respType] = true
 	}
