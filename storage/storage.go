@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+
+	"github.com/dexidp/dex/server/oauth2"
 )
 
 var (
@@ -205,7 +207,7 @@ type Client struct {
 	AllowedConnectors []string `json:"allowedConnectors"`
 
 	// GrantTypes restricts the grants this client may use. Empty permits any
-	// grant enabled by the server.
+	// grant enabled by the server except client_credentials, which is opt-in.
 	GrantTypes []string `json:"grantTypes,omitempty"`
 
 	// MFAChain is an ordered list of MFA authenticator IDs that a user must complete
@@ -260,7 +262,20 @@ func (c Client) RefreshBoundToSession() bool {
 
 // AllowsGrantType reports whether the client's grant restrictions permit grantType.
 func (c Client) AllowsGrantType(grantType string) bool {
-	return len(c.GrantTypes) == 0 || slices.Contains(c.GrantTypes, grantType)
+	if grantType == oauth2.GrantTypeClientCredentials {
+		return slices.Contains(c.GrantTypes, grantType)
+	}
+	return oauth2.GrantTypeAllowed(c.GrantTypes, grantType)
+}
+
+// ValidateGrantTypes rejects grant names the server cannot enforce.
+func ValidateGrantTypes(grantTypes []string) error {
+	for _, grantType := range grantTypes {
+		if !oauth2.ClientGrantTypes[grantType] {
+			return fmt.Errorf("unknown grant type %q", grantType)
+		}
+	}
+	return nil
 }
 
 // ClientCredentialsClaims contains claims that are included in tokens issued via

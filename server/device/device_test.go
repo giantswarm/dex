@@ -3,6 +3,7 @@ package device
 import (
 	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"testing"
 	"time"
@@ -20,6 +21,16 @@ func TestGetDeviceVerificationURI(t *testing.T) {
 
 	h := &Handler{IssuerURL: oauth2.IssuerURL{URL: *u}}
 	require.Equal(t, "/non-root-path/device/auth/verify_code", h.getDeviceVerificationURI())
+}
+
+func TestDeviceAuthorizationRejectsUnknownClient(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := &Handler{Storage: memory.New(logger), Logger: logger}
+	response, refusal := handler.createDeviceAuthorization(t.Context(), deviceCodeRequest{clientID: "unknown"})
+	require.Nil(t, response)
+	require.NotNil(t, refusal)
+	require.Equal(t, http.StatusBadRequest, refusal.status)
+	require.Equal(t, oauth2.InvalidClient, refusal.code)
 }
 
 // TestCreateDeviceAuthorizationUsesInjectedClock pins the device request and

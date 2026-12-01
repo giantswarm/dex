@@ -18,7 +18,6 @@ import (
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server"
 	"github.com/dexidp/dex/server/connectors"
-	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/storage"
 	"github.com/dexidp/dex/storage/ent"
@@ -148,10 +147,8 @@ func (c Config) Validate() error {
 		if err := storage.ValidateRefreshTokenLifetime(client.RefreshTokenLifetime); err != nil {
 			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
 		}
-		for _, gt := range client.GrantTypes {
-			if !oauth2.ClientGrantTypes[gt] {
-				return fmt.Errorf("staticClients: client %q: unknown grant type %q", client.ID, gt)
-			}
+		if err := storage.ValidateGrantTypes(client.GrantTypes); err != nil {
+			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
 		}
 	}
 

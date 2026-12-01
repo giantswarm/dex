@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -231,13 +232,9 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 // types it advertises. A response type enabling the implicit flow adds the
 // implicit grant; AllowedGrantTypes, when set, narrows the result to it.
 func supportedTypes(c *Config) (map[string]bool, []string, error) {
-	allGrants := map[string]bool{
-		oauth2.GrantTypeAuthorizationCode: true,
-		oauth2.GrantTypeRefreshToken:      true,
-		oauth2.GrantTypeDeviceCode:        true,
-		oauth2.GrantTypeTokenExchange:     true,
-		oauth2.GrantTypeClientCredentials: true,
-	}
+	allGrants := maps.Clone(oauth2.ClientGrantTypes)
+	delete(allGrants, oauth2.GrantTypeImplicit)
+	delete(allGrants, oauth2.GrantTypePassword)
 	responseTypes := make(map[string]bool)
 
 	for _, respType := range c.SupportedResponseTypes {
