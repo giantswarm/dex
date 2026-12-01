@@ -167,7 +167,7 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 			h.Logger.ErrorContext(ctx, "failed to get device client", "err", err)
 			return nil, &deviceFlowError{status: http.StatusInternalServerError, code: oauth2.ServerError}
 		}
-		return nil, &deviceFlowError{status: http.StatusBadRequest, code: oauth2.InvalidClient}
+		return nil, &deviceFlowError{status: http.StatusUnauthorized, code: oauth2.InvalidClient, message: "Invalid client credentials."}
 	}
 	if !client.AllowsGrantType(oauth2.GrantTypeDeviceCode) {
 		return nil, &deviceFlowError{status: http.StatusBadRequest, code: oauth2.UnauthorizedClient, message: "Grant type is not allowed for this client."}

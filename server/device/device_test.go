@@ -29,7 +29,7 @@ func TestDeviceAuthorizationRejectsUnknownClient(t *testing.T) {
 	response, refusal := handler.createDeviceAuthorization(t.Context(), deviceCodeRequest{clientID: "unknown"})
 	require.Nil(t, response)
 	require.NotNil(t, refusal)
-	require.Equal(t, http.StatusBadRequest, refusal.status)
+	require.Equal(t, http.StatusUnauthorized, refusal.status)
 	require.Equal(t, oauth2.InvalidClient, refusal.code)
 }
 

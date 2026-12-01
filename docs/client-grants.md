@@ -6,4 +6,4 @@ Existing application clients using `client_credentials` must add it to their `gr
 
 The authorization and token endpoints enforce these restrictions. Implicit and hybrid responses recheck the current client policy before issuing tokens, so a restriction changed during login takes effect before issuance. Clients without `refresh_token` do not receive refresh tokens, an offline session or an offline-access consent request.
 
-The device authorization endpoint rejects an unknown client immediately with HTTP 400 `invalid_client`. This follows [RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2), which permits 400 when the request does not authenticate through the Authorization header.
+The device authorization endpoint rejects an unknown client immediately with HTTP 401 `invalid_client`, as the device callback and token endpoints do ([RFC 6749 section 5.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-5.2)). Before, an unknown client received a device code and failed later at the authorization endpoint.
