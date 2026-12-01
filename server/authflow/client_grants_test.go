@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,4 +101,33 @@ func TestFinalizeLoginDoesNotCreateDisallowedOfflineSession(t *testing.T) {
 	require.NoError(t, err)
 	_, err = handler.Storage.GetOfflineSessions(t.Context(), "user", "mock")
 	require.ErrorIs(t, err, storage.ErrNotFound)
+}
+
+func TestAuthorizationDropsOfflineAccessWithoutRefreshGrant(t *testing.T) {
+	for _, testCase := range []struct {
+		name        string
+		grantTypes  []string
+		wantOffline bool
+	}{
+		{name: "unrestricted", wantOffline: true},
+		{name: "refresh allowed", grantTypes: []string{oauth2.GrantTypeAuthorizationCode, oauth2.GrantTypeRefreshToken}, wantOffline: true},
+		{name: "refresh not allowed", grantTypes: []string{oauth2.GrantTypeAuthorizationCode}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			httpServer, handler := newTestHandler(t, func(configuration *testFlowConfig) {
+				configuration.Storage = storage.WithStaticClients(configuration.Storage, []storage.Client{{
+					ID: "application", Public: true, GrantTypes: testCase.grantTypes,
+					RedirectURIs: []string{"https://app.example/callback"},
+				}})
+			})
+			t.Cleanup(httpServer.Close)
+			query := url.Values{
+				"client_id": {"application"}, "redirect_uri": {"https://app.example/callback"},
+				"response_type": {"code"}, "scope": {"openid offline_access"},
+			}
+			authorization, _, err := handler.parseAuthorizationRequest(httptest.NewRequest("GET", httpServer.URL+"/auth?"+query.Encode(), nil))
+			require.NoError(t, err)
+			require.Equal(t, testCase.wantOffline, slices.Contains(authorization.Scopes, "offline_access"))
+		})
+	}
 }

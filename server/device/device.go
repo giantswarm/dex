@@ -161,17 +161,6 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 // createDeviceAuthorization mints and stores the device and user codes and builds
 // the authorization response the device polls against.
 func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeRequest) (*DeviceCodeResponse, *deviceFlowError) {
-	client, err := h.Storage.GetClient(ctx, req.clientID)
-	if err != nil {
-		if err != storage.ErrNotFound {
-			h.Logger.ErrorContext(ctx, "failed to get device client", "err", err)
-			return nil, &deviceFlowError{status: http.StatusInternalServerError, code: oauth2.ServerError}
-		}
-		return nil, &deviceFlowError{status: http.StatusUnauthorized, code: oauth2.InvalidClient, message: "Invalid client credentials."}
-	}
-	if !client.AllowsGrantType(oauth2.GrantTypeDeviceCode) {
-		return nil, &deviceFlowError{status: http.StatusBadRequest, code: oauth2.UnauthorizedClient, message: "Grant type is not allowed for this client."}
-	}
 	h.Logger.InfoContext(ctx, "received device request", "client_id", req.clientID, "scoped", req.scopes)
 
 	deviceCode := storage.NewDeviceCode()
@@ -231,6 +220,21 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	req, ferr := h.parseDeviceCodeRequest(r)
 	if ferr != nil {
 		h.writeFlowError(r, w, ferr)
+		return
+	}
+
+	client, err := h.Storage.GetClient(r.Context(), req.clientID)
+	if err != nil {
+		if err != storage.ErrNotFound {
+			h.Logger.ErrorContext(r.Context(), "failed to get device client", "err", err)
+			h.writeFlowError(r, w, &deviceFlowError{status: http.StatusInternalServerError, code: oauth2.ServerError})
+			return
+		}
+		h.writeFlowError(r, w, &deviceFlowError{status: http.StatusUnauthorized, code: oauth2.InvalidClient, message: "Invalid client credentials."})
+		return
+	}
+	if !client.AllowsGrantType(oauth2.GrantTypeDeviceCode) {
+		h.writeFlowError(r, w, &deviceFlowError{status: http.StatusBadRequest, code: oauth2.UnauthorizedClient, message: "Grant type is not allowed for this client."})
 		return
 	}
 

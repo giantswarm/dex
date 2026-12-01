@@ -4,14 +4,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/dexidp/dex/server/oauth2"
-	"github.com/dexidp/dex/storage"
 	"github.com/dexidp/dex/storage/memory"
 )
 
@@ -23,14 +24,15 @@ func TestGetDeviceVerificationURI(t *testing.T) {
 	require.Equal(t, "/non-root-path/device/auth/verify_code", h.getDeviceVerificationURI())
 }
 
-func TestDeviceAuthorizationRejectsUnknownClient(t *testing.T) {
+func TestDeviceCodeRejectsUnknownClient(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	handler := &Handler{Storage: memory.New(logger), Logger: logger}
-	response, refusal := handler.createDeviceAuthorization(t.Context(), deviceCodeRequest{clientID: "unknown"})
-	require.Nil(t, response)
-	require.NotNil(t, refusal)
-	require.Equal(t, http.StatusUnauthorized, refusal.status)
-	require.Equal(t, oauth2.InvalidClient, refusal.code)
+	request := httptest.NewRequest(http.MethodPost, "/device/code", strings.NewReader(url.Values{"client_id": {"unknown"}}.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	response := httptest.NewRecorder()
+	handler.handleDeviceCode(response, request)
+	require.Equal(t, http.StatusUnauthorized, response.Code)
+	require.Contains(t, response.Body.String(), oauth2.InvalidClient)
 }
 
 // TestCreateDeviceAuthorizationUsesInjectedClock pins the device request and
@@ -51,7 +53,6 @@ func TestCreateDeviceAuthorizationUsesInjectedClock(t *testing.T) {
 		Now:              func() time.Time { return fixed },
 		RequestsValidFor: 5 * time.Minute,
 	}
-	require.NoError(t, h.Storage.CreateClient(t.Context(), storage.Client{ID: "test"}))
 
 	resp, ferr := h.createDeviceAuthorization(t.Context(), deviceCodeRequest{
 		clientID: "test",
