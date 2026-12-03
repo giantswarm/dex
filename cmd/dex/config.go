@@ -147,6 +147,9 @@ func (c Config) Validate() error {
 		if err := storage.ValidateRefreshTokenLifetime(client.RefreshTokenLifetime); err != nil {
 			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
 		}
+		if err := storage.ValidateGrantTypes(client.GrantTypes); err != nil {
+			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
+		}
 	}
 
 	return nil
