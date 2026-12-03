@@ -20,6 +20,7 @@ This repository is the Dex that Giant Swarm runs through [dex-app](https://githu
 | `ci: update linter version` | upstream's `ci.yaml` installs the newest Go 1.27, and golangci-lint 2.13.1 can't read what Go 1.27.3 compiles, so its Lint job fails on our pull requests | upstream commit `0f16f5f4` on `master`, not released yet |
 | `build(deps): bump golang.org/x/tools to v0.50.0` | the next commit applies only on top of this one | upstream commit `6a4849d2` on `master`, not released yet |
 | `build(deps): bump golang.org/x/tools to v0.52.0` | with `x/tools` v0.49.0, `make generate-ent` can't read what Go 1.27.3 compiles, so the Test job of upstream's `ci.yaml` fails on our pull requests | upstream commit `12190976` on `master`, not released yet |
+| `ci: bump helm/kind-action to v1.15.2` | `helm/kind-action` v1.15.0 can fail its checksum check of the kind binary, which fails the Test job of upstream's `ci.yaml` on our pull requests | upstream pins v1.15.2 on `master` since `1f0e6fad`, not released yet. Our commit is a one-line copy, not the upstream commit, which needs earlier upstream bumps. It ends up empty, and the re-pin drops it, once a release pins v1.15.2. If a release pins a newer version, name the commit in `ACCEPT_HUNKS` |
 ## What is published
 
 CircleCI (`.circleci/config.yml`) builds the image `gsoci.azurecr.io/giantswarm/dex/dex` for amd64 and arm64:
