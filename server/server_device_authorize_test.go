@@ -82,7 +82,6 @@ func TestHandleDeviceCode(t *testing.T) {
 				c.Now = now
 			})
 			defer httpServer.Close()
-
 			if err := s.storage.CreateClient(t.Context(), storage.Client{ID: "test", Public: true}); err != nil {
 				t.Fatal(err)
 			}

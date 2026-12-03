@@ -162,6 +162,9 @@ func (c Config) Validate() error {
 				}
 			}
 		}
+		if err := storage.ValidateGrantTypes(client.GrantTypes); err != nil {
+			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
+		}
 	}
 
 	for _, t := range c.OAuth2.TokenExchange.TokenTypes {
