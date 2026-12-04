@@ -71,5 +71,7 @@ authentication at the Resource Authorization Server is independent.
 MCP clients and servers still need authorization discovery, ID-JAG redemption
 and resource-bound access tokens. A2A services still need their own security
 scheme declarations and token validation. These are separate from issuance
-at Dex. The upstream implementation currently ignores `authorization_details`;
-do not use that parameter until the issuance path rejects or processes it.
+at Dex. This flow uses `scope` and `resource`, not Rich Authorization Requests.
+The upstream implementation ignores `authorization_details`; its rejection
+is addressed separately in [dexidp/dex#5237](https://github.com/dexidp/dex/pull/5237)
+and is not carried on this release line.
