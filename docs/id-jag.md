@@ -16,6 +16,8 @@ redemption role.
 | `resource` | Draft-06 §4.3 and RFC 8707: the protected resource identifier. This is separate from the authorization server's issuer. |
 | `client_id` | Draft-06 §3.1: this client's registration at the Resource Authorization Server, which may differ from its Dex registration. |
 | `idJAGPolicies`, `allowedAudiences`, `allowedScopes`, `audienceClientIDs` | Upstream Dex configuration from dexidp/dex#4611 and dexidp/dex#5181, not standardized OAuth metadata. The map selects the client's registration at each allowed issuer; without an entry Dex uses its own client ID. |
+| `audienceClaims` | Dex configuration proposed in dexidp/dex#5239, not standardized OAuth metadata: per allowed audience, the subject ID token claims copied into its ID-JAGs (draft-06 §§3.1 and 10). Only `groups` is supported, with the connector prefix of `oidcGroupsPrefix` as in the ID token. |
+| `email_verified` | Draft-06 §3.1 and OpenID Connect Core §5.1: set with `email`, which Dex passes on only when verified (dexidp/dex#5239). |
 | `connector_id` | Dex's token-exchange extension identifying the connector that issued the subject ID token. |
 | `identity_chaining_requested_token_types_supported` | Discovery metadata defined by draft-06 §7.1. Advertises ID-JAG issuance when enabled. |
 
@@ -62,7 +64,8 @@ endpoints reject these access tokens as `id_token_hint`.
 
 Subjects must be Dex ID tokens issued to the requesting client. This path
 does not implement actor-token delegation, refresh-token or SAML subjects,
-multiple resources, group claims, or Rich Authorization Requests. An ID-JAG
+multiple resources, or Rich Authorization Requests. Group claims are copied
+only for an audience listed in `audienceClaims`. An ID-JAG
 is returned in the RFC 8693 `access_token` response field with
 `token_type: N_A`; it is not a bearer access token for an MCP or A2A server.
 The requesting client authenticates to Dex with its client secret; its
