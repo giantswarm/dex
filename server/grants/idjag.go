@@ -165,6 +165,9 @@ func (g *idJAG) Authorize(ctx context.Context, request *Request, client storage.
 	if request.SubjectTokenType != oauth2.TokenTypeID {
 		return nil, reject("invalid_subject_token_type", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Invalid subject_token_type.", Status: http.StatusBadRequest})
 	}
+	if request.AuthorizationDetailsPresent {
+		return nil, reject("unsupported_authorization_details", &oauth2.Error{Type: oauth2.InvalidAuthorizationDetails, Description: "authorization_details is not supported.", Status: http.StatusBadRequest})
+	}
 
 	idToken, err := g.verifySubjectToken(ctx, request, client)
 	if err != nil {

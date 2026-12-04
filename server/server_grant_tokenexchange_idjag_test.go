@@ -25,6 +25,7 @@ import (
 )
 
 const (
+	idJAGClientSecret             = "secret_1"
 	idJAGAudience                 = "https://chat.example/"
 	idJAGClientID                 = "client_1"
 	idJAGConnectorID              = "mock"
@@ -42,7 +43,7 @@ func newIDJAGTestServer(t *testing.T, policies map[string]grants.IDJAGPolicy, up
 	t.Helper()
 	ctx := t.Context()
 	return newTestServer(t, func(c *Config) {
-		require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: idJAGClientID, Secret: "secret_1", TrustedPeers: []string{idJAGOtherClientID}}))
+		require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: idJAGClientID, Secret: idJAGClientSecret, TrustedPeers: []string{idJAGOtherClientID}}))
 		require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: "public_client", Public: true}))
 		require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: "public_client_with_secret", Public: true, Secret: "secret_2"}))
 		c.IDJAG = &grants.IDJAGConfig{Policies: policies}
@@ -78,7 +79,7 @@ func idJAGRequest(subjectToken string) url.Values {
 	vals.Set("connector_id", idJAGConnectorID)
 	vals.Set("audience", idJAGAudience)
 	vals.Set("client_id", idJAGClientID)
-	vals.Set("client_secret", "secret_1")
+	vals.Set("client_secret", idJAGClientSecret)
 	return vals
 }
 
@@ -232,6 +233,31 @@ func TestTokenExchangeIDJAGScopeReduced(t *testing.T) {
 	require.Equal(t, idJAGReadScope, decodeIDJAG(t, res.AccessToken).Scope)
 }
 
+func TestTokenExchangeIDJAGAuthorizationDetails(t *testing.T) {
+	for _, authorizationDetails := range []string{"", "{", "[]", `[{"type":"unknown"}]`} {
+		t.Run(authorizationDetails, func(t *testing.T) {
+			var logs bytes.Buffer
+			httpServer, server := newIDJAGTestServer(t, map[string]grants.IDJAGPolicy{
+				idJAGClientID: {AllowedAudiences: []string{idJAGAudience}},
+			}, func(configuration *Config) {
+				configuration.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			})
+			t.Cleanup(httpServer.Close)
+
+			values := idJAGRequest(signSubjectToken(t, server, idJAGClientID, idJAGConnectorID, true))
+			values.Set("authorization_details", authorizationDetails)
+			response := postToken(t, server, httpServer, values)
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &body))
+			require.Equal(t, "invalid_authorization_details", body["error"])
+			require.NotContains(t, body, "access_token")
+			require.Contains(t, logs.String(), `"reason":"unsupported_authorization_details"`)
+			require.NotContains(t, logs.String(), values.Get("subject_token"))
+		})
+	}
+}
+
 func TestTokenExchangeIDJAGES256(t *testing.T) {
 	httpServer, s := newIDJAGTestServer(t, map[string]grants.IDJAGPolicy{
 		idJAGClientID: {AllowedAudiences: []string{idJAGAudience}},
@@ -333,7 +359,7 @@ func TestTokenExchangeIDJAGAuthTime(t *testing.T) {
 
 func TestTokenExchangeIDJAGAudienceClaims(t *testing.T) {
 	httpServer, s := newIDJAGTestServer(t, map[string]grants.IDJAGPolicy{
-		"client_1": {
+		idJAGClientID: {
 			AllowedAudiences: []string{idJAGAudience, "https://wiki.example/"},
 			AudienceClaims:   map[string][]string{idJAGAudience: {"groups"}},
 		},
@@ -341,10 +367,10 @@ func TestTokenExchangeIDJAGAudienceClaims(t *testing.T) {
 	defer httpServer.Close()
 
 	subjectToken, _, err := s.issuer.SignIDToken(t.Context(), tokens.Authorization{
-		Client:      storage.Client{ID: "client_1"},
+		Client:      storage.Client{ID: idJAGClientID},
 		Claims:      storage.Claims{UserID: "0-385-28089-0", Groups: []string{"authors", "readers"}},
-		Scopes:      []string{"openid", "groups"},
-		ConnectorID: "mock",
+		Scopes:      []string{idJAGOpenIDScope, "groups"},
+		ConnectorID: idJAGConnectorID,
 	}, "", "")
 	require.NoError(t, err)
 
@@ -361,7 +387,7 @@ func TestTokenExchangeIDJAGAudienceClaims(t *testing.T) {
 		require.Equal(t, want, decodeIDJAG(t, res.AccessToken).Groups, audience)
 	}
 
-	rr := postToken(t, s, httpServer, idJAGRequest(signSubjectToken(t, s, "client_1", "mock", true)))
+	rr := postToken(t, s, httpServer, idJAGRequest(signSubjectToken(t, s, idJAGClientID, idJAGConnectorID, true)))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var res tokens.Response
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
@@ -754,7 +780,7 @@ func TestTokenExchangeIDJAGEndedSession(t *testing.T) {
 	ctx := t.Context()
 	httpServer, s := newTestServerWithSessions(t, func(c *Config) {
 		require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: idJAGSessionBoundClientID, Secret: idJAGSessionBoundClientSecret, RefreshTokenLifetime: storage.RefreshTokenLifetimeSession}))
-		require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: idJAGClientID, Secret: "secret_1"}))
+		require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: idJAGClientID, Secret: idJAGClientSecret}))
 		c.IDJAG = &grants.IDJAGConfig{Policies: map[string]grants.IDJAGPolicy{
 			idJAGSessionBoundClientID: {AllowedAudiences: []string{idJAGAudience}},
 			idJAGClientID:             {AllowedAudiences: []string{idJAGAudience}},
@@ -762,7 +788,7 @@ func TestTokenExchangeIDJAGEndedSession(t *testing.T) {
 	})
 	defer httpServer.Close()
 
-	for clientID, secret := range map[string]string{idJAGSessionBoundClientID: idJAGSessionBoundClientSecret, idJAGClientID: "secret_1"} {
+	for clientID, secret := range map[string]string{idJAGSessionBoundClientID: idJAGSessionBoundClientSecret, idJAGClientID: idJAGClientSecret} {
 		subjectToken, _, err := s.issuer.SignIDToken(ctx, tokens.Authorization{
 			Client:      storage.Client{ID: clientID},
 			Claims:      storage.Claims{UserID: idJAGUserID},
