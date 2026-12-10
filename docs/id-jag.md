@@ -18,7 +18,7 @@ redemption role.
 | `idJAGPolicies`, `allowedAudiences`, `allowedScopes`, `audienceClientIDs` | Upstream Dex configuration from dexidp/dex#4611 and dexidp/dex#5181, not standardized OAuth metadata. The map selects the client's registration at each allowed issuer; without an entry Dex uses its own client ID. |
 | `audienceClaims` | Dex configuration proposed in dexidp/dex#5239, not standardized OAuth metadata: per allowed audience, the subject ID token claims copied into its ID-JAGs (draft-06 §§3.1 and 10). Only `groups` is supported, with the connector prefix of `oidcGroupsPrefix` as in the ID token. |
 | `email_verified` | Draft-06 §3.1 and OpenID Connect Core §5.1: set with `email`, which Dex passes on only when verified (dexidp/dex#5239). |
-| `connector_id` | Dex's token-exchange extension identifying the connector that issued the subject ID token. |
+| `connector_id` | Optional Dex token-exchange extension identifying the connector associated with the subject ID token. Dex issues and verifies the ID token; the connector is not its issuer. |
 | `identity_chaining_requested_token_types_supported` | Discovery metadata defined by draft-06 §7.1. Advertises ID-JAG issuance when enabled. |
 
 Issuance is disabled unless `oauth2.tokenExchange.tokenTypes` includes the
@@ -26,6 +26,13 @@ ID-JAG type. Each eligible static client needs `idJAGPolicies`. The global,
 client and connector grant lists must permit token exchange when the client
 requests a grant. A client's explicit grant list can intentionally prevent
 issuance while its policy is staged.
+
+ID-JAG requests can omit `connector_id`. Dex derives the connector from the
+verified subject ID token and applies the client's `allowedConnectors` and
+the connector's `grantTypes`. An explicit `connector_id` must match the
+subject token. Subjects without a connector are rejected. Other token
+exchanges still require `connector_id` to select the connector that verifies
+their subject token.
 
 Policies allow audiences and intersect requested scopes with allowed scopes.
 They are per client, not per user or group. An omitted scope requests an
@@ -75,6 +82,7 @@ MCP clients and servers still need authorization discovery, ID-JAG redemption
 and resource-bound access tokens. A2A services still need their own security
 scheme declarations and token validation. These are separate from issuance
 at Dex. This flow uses `scope` and `resource`, not Rich Authorization Requests.
-The upstream implementation ignores `authorization_details`; its rejection
-is addressed separately in [dexidp/dex#5237](https://github.com/dexidp/dex/pull/5237)
-and is not carried on this release line.
+Requests containing `authorization_details` are rejected with
+`invalid_authorization_details`, including empty values and malformed JSON,
+as proposed in [dexidp/dex#5237](https://github.com/dexidp/dex/pull/5237).
+Dex implements no Rich Authorization Request types in this flow.
