@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
+
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
@@ -56,6 +58,9 @@ type Request struct {
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
 	refreshID *internal.RefreshToken
+
+	// idJAGSubjectToken is verified for the authenticated client before reuse.
+	idJAGSubjectToken *oidc.IDToken
 }
 
 // parseRequest reads the whole token request form once. Client credentials come
