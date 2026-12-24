@@ -23,6 +23,10 @@ type tokenExchange struct {
 	issuer *tokens.Issuer
 	logger *slog.Logger
 	idJAG  *idJAG // nil when ID-JAG issuance is disabled
+
+	// withoutGroupsPrefix holds the connectors whose groups are issued as the
+	// connector returned them.
+	withoutGroupsPrefix map[string]bool
 }
 
 func (g *tokenExchange) GrantType() string {
@@ -92,12 +96,11 @@ func (g *tokenExchange) Authorize(ctx context.Context, request *Request, client 
 		"subject_token_type", request.SubjectTokenType, "requested_token_type", requestedType)
 
 	auth := tokens.Authorization{
-		Client:      client,
-		Claims:      tokens.ClaimsFromIdentity(identity),
-		Scopes:      request.Scopes,
-		ConnectorID: request.ConnectorID,
-		// Exchanged tokens keep the groups without the connector prefix.
-		SkipGroupsPrefix: true,
+		Client:           client,
+		Claims:           tokens.ClaimsFromIdentity(identity),
+		Scopes:           request.Scopes,
+		ConnectorID:      request.ConnectorID,
+		SkipGroupsPrefix: g.withoutGroupsPrefix[request.ConnectorID],
 	}
 
 	// RFC 8693 returns a single requested token plus issued_token_type, not the

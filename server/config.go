@@ -80,6 +80,10 @@ type Config struct {
 	// If enabled, issued tokens carry every group as "<connector-id>:<group>".
 	OIDCGroupsPrefix bool
 
+	// TokenExchangeWithoutGroupsPrefix holds the IDs of the connectors whose
+	// groups OIDCGroupsPrefix leaves as they are on token exchange.
+	TokenExchangeWithoutGroupsPrefix map[string]bool
+
 	// PKCE configuration
 	PKCE authflow.PKCEConfig
 

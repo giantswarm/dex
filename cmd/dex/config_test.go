@@ -87,6 +87,40 @@ func TestInvalidRefreshTokenLifetime(t *testing.T) {
 	require.Contains(t, err.Error(), `client "proxy"`)
 }
 
+func TestConnectorSkipGroupsPrefixOnTokenExchange(t *testing.T) {
+	const connector = `
+connectors:
+- type: mockCallback
+  id: hub
+  name: Hub
+  skipGroupsPrefixOnTokenExchange: true
+`
+	for _, testCase := range []struct {
+		name    string
+		config  string
+		wantErr string
+	}{
+		{name: "with the groups prefix", config: "oidcGroupsPrefix: true" + connector},
+		{name: "without the groups prefix", config: connector, wantErr: `connector "hub" has skipGroupsPrefixOnTokenExchange but oidcGroupsPrefix is off`},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			configuration := Config{
+				Issuer:  "http://127.0.0.1:5556/dex",
+				Storage: Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+				Web:     Web{HTTP: "127.0.0.1:5556"},
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(testCase.config), &configuration))
+			require.True(t, configuration.StaticConnectors[0].SkipGroupsPrefixOnTokenExchange)
+			err := configuration.Validate()
+			if testCase.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, testCase.wantErr)
+		})
+	}
+}
+
 // TestStaticClientGrantTypes: a misspelled grant must fail at load instead of
 // refusing every request the client makes.
 func TestStaticClientGrantTypes(t *testing.T) {
