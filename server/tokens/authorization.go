@@ -29,7 +29,8 @@ type Authorization struct {
 	SessionID string
 
 	// SkipGroupsPrefix keeps the groups as they are when the Issuer's
-	// GroupsPrefix is set. Token exchange sets it.
+	// GroupsPrefix is set. Token exchange sets it for the connectors configured
+	// to return groups that already carry a prefix.
 	SkipGroupsPrefix bool
 }
 

@@ -270,6 +270,7 @@ func runServe(options serveOptions) error {
 	}
 
 	storageConnectors := make([]storage.Connector, len(c.StaticConnectors))
+	exchangeWithoutGroupsPrefix := make(map[string]bool)
 	for i, c := range c.StaticConnectors {
 		if c.ID == "" || c.Name == "" || c.Type == "" {
 			return fmt.Errorf("invalid config: ID, Type and Name fields are required for a connector")
@@ -283,6 +284,10 @@ func runServe(options serveOptions) error {
 			}
 		}
 		logger.Info("config connector", "connector_id", c.ID)
+		if c.SkipGroupsPrefixOnTokenExchange {
+			exchangeWithoutGroupsPrefix[c.ID] = true
+			logger.Info("config connector: token exchange keeps the groups without the connector ID prefix", "connector_id", c.ID)
+		}
 
 		// convert to a storage connector object
 		conn, err := ToStorageConnector(c)
@@ -387,12 +392,13 @@ func runServe(options serveOptions) error {
 	}
 
 	serverConfig := server.Config{
-		AllowedGrantTypes:      c.OAuth2.GrantTypes,
-		SupportedResponseTypes: c.OAuth2.ResponseTypes,
-		SkipApprovalScreen:     c.OAuth2.SkipApprovalScreen,
-		AlwaysShowLoginScreen:  c.OAuth2.AlwaysShowLoginScreen,
-		PasswordConnector:      c.OAuth2.PasswordConnector,
-		OIDCGroupsPrefix:       c.OIDCGroupsPrefix,
+		AllowedGrantTypes:                c.OAuth2.GrantTypes,
+		SupportedResponseTypes:           c.OAuth2.ResponseTypes,
+		SkipApprovalScreen:               c.OAuth2.SkipApprovalScreen,
+		AlwaysShowLoginScreen:            c.OAuth2.AlwaysShowLoginScreen,
+		PasswordConnector:                c.OAuth2.PasswordConnector,
+		OIDCGroupsPrefix:                 c.OIDCGroupsPrefix,
+		TokenExchangeWithoutGroupsPrefix: exchangeWithoutGroupsPrefix,
 		PKCE: authflow.PKCEConfig{
 			Enforce:                       c.OAuth2.PKCE.Enforce,
 			CodeChallengeMethodsSupported: c.OAuth2.PKCE.CodeChallengeMethodsSupported,

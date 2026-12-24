@@ -67,7 +67,8 @@ type Config struct {
 	EnablePasswordDB bool `json:"enablePasswordDB"`
 
 	// OIDCGroupsPrefix puts the connector ID in front of every group in issued
-	// tokens, as "<connector-id>:<group>".
+	// tokens, as "<connector-id>:<group>". A connector can opt out for token
+	// exchange with SkipGroupsPrefixOnTokenExchange.
 	OIDCGroupsPrefix bool `json:"oidcGroupsPrefix,omitempty"`
 
 	// StaticPasswords cause the server use this list of passwords rather than
@@ -143,6 +144,12 @@ func (c Config) Validate() error {
 
 	if err := c.validateMFA(); err != nil {
 		return err
+	}
+
+	for _, conn := range c.StaticConnectors {
+		if conn.SkipGroupsPrefixOnTokenExchange && !c.OIDCGroupsPrefix {
+			return fmt.Errorf("connectors: connector %q has skipGroupsPrefixOnTokenExchange but oidcGroupsPrefix is off", conn.ID)
+		}
 	}
 
 	for _, client := range c.StaticClients {
@@ -666,6 +673,12 @@ type Connector struct {
 
 	Config     connectors.ConnectorConfig `json:"config"`
 	GrantTypes []string                   `json:"grantTypes"`
+
+	// SkipGroupsPrefixOnTokenExchange issues the groups of an exchanged token
+	// exactly as this connector's issuer asserts them, without the
+	// OIDCGroupsPrefix. The issuer can then assert any group, including another
+	// connector's, so set it only for a Dex that prefixes its own groups.
+	SkipGroupsPrefixOnTokenExchange bool `json:"skipGroupsPrefixOnTokenExchange,omitempty"`
 }
 
 // UnmarshalJSON allows Connector to implement the unmarshaler interface to
@@ -678,6 +691,8 @@ func (c *Connector) UnmarshalJSON(b []byte) error {
 
 		Config     json.RawMessage `json:"config"`
 		GrantTypes []string        `json:"grantTypes"`
+
+		SkipGroupsPrefixOnTokenExchange bool `json:"skipGroupsPrefixOnTokenExchange"`
 	}
 	if err := configUnmarshaller(b, &conn); err != nil {
 		return fmt.Errorf("parse connector: %v", err)
@@ -720,6 +735,8 @@ func (c *Connector) UnmarshalJSON(b []byte) error {
 		ID:         conn.ID,
 		Config:     connConfig,
 		GrantTypes: conn.GrantTypes,
+
+		SkipGroupsPrefixOnTokenExchange: conn.SkipGroupsPrefixOnTokenExchange,
 	}
 	return nil
 }

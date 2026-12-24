@@ -175,6 +175,10 @@ type Handler struct {
 	IDJAG               *IDJAGConfig
 	IDJAGMetrics        *IDJAGMetrics
 
+	// TokenExchangeWithoutGroupsPrefix holds the IDs of the connectors whose
+	// exchanged tokens carry the groups as the connector returned them.
+	TokenExchangeWithoutGroupsPrefix map[string]bool
+
 	grants map[string]Grant
 }
 
@@ -194,7 +198,7 @@ func (h *Handler) Mount(m router.Mux) {
 	h.register(h.SupportedGrantTypes,
 		&clientCredentials{issuer: h.Issuer, logger: h.Logger},
 		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector},
-		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger)},
+		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger), withoutGroupsPrefix: h.TokenExchangeWithoutGroupsPrefix},
 		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger},
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger},
 		&deviceCode{storage: h.Storage, now: h.Now, logger: h.Logger},

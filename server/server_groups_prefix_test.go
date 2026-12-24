@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,6 +15,10 @@ import (
 	"github.com/stretchr/testify/require"
 	xoauth2 "golang.org/x/oauth2"
 
+	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/connector/mock"
+	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
@@ -110,36 +115,93 @@ func TestGroupsPrefixCodeAndRefresh(t *testing.T) {
 	require.Equal(t, []string{"authors"}, stored.Claims.Groups)
 }
 
-// TestGroupsPrefixTokenExchange checks that token exchange keeps the groups
-// without the connector prefix when OIDCGroupsPrefix is on.
+// TestGroupsPrefixTokenExchange exchanges a token whose issuer asserts another
+// connector's group and a built-in Kubernetes one. Both get the prefix of the
+// connector that returned them, unless that connector is configured without it.
 func TestGroupsPrefixTokenExchange(t *testing.T) {
-	ctx := t.Context()
-	httpServer, s := newTestServer(t, func(c *Config) {
-		c.OIDCGroupsPrefix = true
-		c.Storage.CreateClient(ctx, storage.Client{
-			ID:     "client_1",
-			Secret: "secret_1",
-		})
-	})
+	ConnectorsConfig["assertedGroups"] = func() connectors.ConnectorConfig { return assertedGroupsConfig{} }
+	t.Cleanup(func() { delete(ConnectorsConfig, "assertedGroups") })
+
+	asserted := []string{"giantswarm-ad:admins", "system:masters"}
+	prefixed := []string{"customer:giantswarm-ad:admins", "customer:system:masters"}
+
+	for _, tc := range []struct {
+		name          string
+		prefix        bool
+		withoutPrefix map[string]bool
+		want          []string
+	}{
+		{name: "prefix off", want: asserted},
+		{name: "prefix on", prefix: true, want: prefixed},
+		{name: "connector without prefix", prefix: true, withoutPrefix: map[string]bool{"customer": true}, want: asserted},
+		{name: "another connector without prefix", prefix: true, withoutPrefix: map[string]bool{"hub": true}, want: prefixed},
+	} {
+		for _, tokenType := range []string{oauth2.TokenTypeID, oauth2.TokenTypeAccess} {
+			t.Run(tc.name+"/"+tokenType, func(t *testing.T) {
+				httpServer, s := newTestServer(t, func(c *Config) {
+					c.OIDCGroupsPrefix = tc.prefix
+					c.TokenExchangeWithoutGroupsPrefix = tc.withoutPrefix
+					require.NoError(t, c.Storage.CreateClient(t.Context(), storage.Client{ID: "client_1", Secret: "secret_1"}))
+					require.NoError(t, c.Storage.CreateConnector(t.Context(), storage.Connector{
+						ID: "customer", Type: "assertedGroups", Name: "Customer", ResourceVersion: "1",
+					}))
+				})
+				defer httpServer.Close()
+
+				require.Equal(t, tc.want, jwtGroups(t, exchangeToken(t, s, httpServer, "customer", tokenType)))
+			})
+		}
+	}
+}
+
+// TestGroupsPrefixTokenExchangeIDJAG: an ID-JAG requested with an exchanged ID
+// token as its subject carries the prefixed groups of that token.
+func TestGroupsPrefixTokenExchangeIDJAG(t *testing.T) {
+	httpServer, s := newIDJAGTestServer(t, map[string]grants.IDJAGPolicy{
+		"client_1": {
+			AllowedAudiences: []string{"https://resource.example.com"},
+			AudienceClaims:   map[string][]string{"https://resource.example.com": {"groups"}},
+		},
+	}, func(c *Config) { c.OIDCGroupsPrefix = true })
 	defer httpServer.Close()
 
-	vals := make(url.Values)
-	vals.Set("grant_type", oauth2.GrantTypeTokenExchange)
-	vals.Set("connector_id", "mock")
-	vals.Set("scope", "openid groups")
-	vals.Set("requested_token_type", oauth2.TokenTypeID)
-	vals.Set("subject_token_type", oauth2.TokenTypeID)
-	vals.Set("subject_token", "foobar")
-	vals.Set("client_id", "client_1")
-	vals.Set("client_secret", "secret_1")
-
-	rr := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, httpServer.URL+"/token", strings.NewReader(vals.Encode()))
-	req.Header.Set("content-type", "application/x-www-form-urlencoded")
-	s.ServeHTTP(rr, req)
+	req := idJAGRequest(exchangeToken(t, s, httpServer, "mock", oauth2.TokenTypeID))
+	req.Set("audience", "https://resource.example.com")
+	rr := postToken(t, s, httpServer, req)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 
 	var res tokens.Response
 	require.NoError(t, json.NewDecoder(rr.Result().Body).Decode(&res))
-	require.Equal(t, []string{"authors"}, jwtGroups(t, res.AccessToken))
+	require.Equal(t, []string{"mock:authors"}, jwtGroups(t, res.AccessToken))
+}
+
+// exchangeToken exchanges a token through connectorID as client_1.
+func exchangeToken(t *testing.T, s *Server, httpServer *httptest.Server, connectorID, requestedType string) string {
+	t.Helper()
+	rr := postToken(t, s, httpServer, url.Values{
+		"grant_type":           {oauth2.GrantTypeTokenExchange},
+		"connector_id":         {connectorID},
+		"scope":                {"openid groups"},
+		"requested_token_type": {requestedType},
+		"subject_token_type":   {oauth2.TokenTypeID},
+		"subject_token":        {"foobar"},
+		"client_id":            {"client_1"},
+		"client_secret":        {"secret_1"},
+	})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	var res tokens.Response
+	require.NoError(t, json.NewDecoder(rr.Result().Body).Decode(&res))
+	return res.AccessToken
+}
+
+// assertedGroupsConfig opens a connector whose issuer asserts groups outside
+// its own namespace.
+type assertedGroupsConfig struct{}
+
+func (assertedGroupsConfig) Open(_ string, logger *slog.Logger) (connector.Connector, error) {
+	return &mock.Callback{
+		Identity: connector.Identity{UserID: "1", Username: "jane", Groups: []string{"giantswarm-ad:admins", "system:masters"}},
+		Logger:   logger,
+	}, nil
 }
