@@ -3,10 +3,10 @@ name: Sync with upstream
 # Fork (giantswarm/dex): the weekly re-pin of the consumed branch `giantswarm`
 # (FORK.md, "Re-pin"). Fast-forwards the mirror (master, the v* branches and
 # tags, scripts/fork/mirror.sh) to upstream, rebases the carried commits onto the
-# newest upstream release (scripts/fork/repin.sh), checks that every carried hunk is in
+# head of upstream's master (scripts/fork/repin.sh), checks that every carried hunk is in
 # the result (scripts/fork/hunks.py), lets fork-ci.yaml test the candidate
 # branch, and force-pushes the consumed branch. When a carried commit conflicts
-# or a check fails it opens a pull request against the consumed branch that
+# or a check fails, or upstream made a breaking change, it opens a pull request against the consumed branch that
 # names the cause, and pushes nothing else.
 #
 # GitHub starts scheduled and dispatched runs only from the default branch.
@@ -16,7 +16,7 @@ name: Sync with upstream
 #
 # A re-pin a carried commit blocks is rebased by hand onto a `sync/**` branch
 # (FORK.md, "Manual re-pin") and landed by dispatching this workflow with that
-# branch as `candidate` and the upstream release it sits on as `upstream_ref`:
+# branch as `candidate` and the upstream commit or release it sits on as `upstream_ref`:
 # scripts/fork/take-candidate.sh checks it in place of the rebase, and the same
 # wait for ci-ok and the same force-with-lease land it.
 #
@@ -34,9 +34,9 @@ on:
   workflow_dispatch:
     inputs: &inputs
       upstream_ref:
-        description: 'Upstream release tag vX.Y.Z to re-pin onto, or latest for the newest (the mirror master always follows upstream master)'
+        description: 'What to re-pin onto: master, a commit on upstream master, a release tag vX.Y.Z, or latest for the newest release'
         type: string
-        default: latest
+        default: master
       dry_run:
         description: 'Rebase and report only, push nothing. A run you start defaults to this, the Monday run does not'
         type: boolean
@@ -46,7 +46,7 @@ on:
         type: boolean
         default: false
       candidate:
-        description: 'A sync/** branch rebased by hand onto upstream_ref (a release tag vX.Y.Z) to land instead of rebasing (FORK.md, "Manual re-pin")'
+        description: 'A sync/** branch rebased by hand onto upstream_ref (a commit on upstream master or a release tag) to land instead of rebasing (FORK.md, "Manual re-pin")'
         type: string
         default: ''
       accept_hunks:
@@ -67,7 +67,7 @@ concurrency:
 env:
   CONSUMED: giantswarm
   UPSTREAM_REPO: dexidp/dex
-  UPSTREAM_REF: ${{ inputs.upstream_ref || 'latest' }}
+  UPSTREAM_REF: ${{ inputs.upstream_ref || 'master' }}
   DRY_RUN: ${{ inputs.dry_run == true }}
   MIRROR_ONLY: ${{ inputs.mirror_only == true }}
   TAKE_CANDIDATE: ${{ inputs.candidate }}
@@ -200,7 +200,7 @@ jobs:
           done
 
       - name: Land the re-pin
-        if: steps.checks.outputs.result == 'green'
+        if: steps.checks.outputs.result == 'green' && steps.repin.outputs.review != 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BOT_TOKEN: ${{ steps.app.outputs.token }}
@@ -219,6 +219,26 @@ jobs:
             "| $(date -u +'%Y-%m-%d %H:%M') | \`${PIN_TAG}\` | \`${TARGET_TAG}\` ($(git show -s --format=%cs "$TARGET")) | \`${OLD_HEAD:0:7}\` → \`${NEW_HEAD:0:7}\` | ${{ steps.repin.outputs.replayed_count }} | ${dropped:-none} | [run](${RUN_URL}) |"
           echo "### Landed" >> "$GITHUB_STEP_SUMMARY"
           echo "\`${CONSUMED}\` is \`${NEW_HEAD:0:7}\` (was \`${OLD_HEAD:0:7}\`)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: On a breaking upstream change, open the pull request
+        if: steps.checks.outputs.result == 'green' && steps.repin.outputs.review == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CANDIDATE: ${{ steps.repin.outputs.candidate }}
+          TARGET: ${{ steps.repin.outputs.target }}
+          TARGET_TAG: ${{ steps.repin.outputs.target_tag }}
+        run: |
+          {
+            echo "The re-pin is ready and its checks pass, but upstream made a breaking change. Nothing was pushed to \`${CONSUMED}\`."
+            echo
+            cat repin-report.md
+            echo
+            echo "Check what the change means for dex-app and our installations. To land it, dispatch this workflow with \`candidate\` \`${CANDIDATE}\`, \`upstream_ref\` \`${TARGET}\` and \`dry_run\` off. Do not merge this pull request. Run: ${RUN_URL}"
+          } > pr-body.md
+          # --repo: in a checkout of a fork, gh otherwise targets the parent repository.
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$CONSUMED" --head "$CANDIDATE" \
+            --title "sync: re-pin onto upstream ${TARGET_TAG} needs a review" \
+            --body-file pr-body.md
 
       - name: On failed checks, open the pull request
         if: steps.checks.outputs.result == 'red' || steps.checks.outputs.result == 'timeout'

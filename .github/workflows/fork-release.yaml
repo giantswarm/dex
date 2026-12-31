@@ -1,8 +1,9 @@
 name: Fork release
 
 # Fork (giantswarm/dex): tags every change of the consumed branch `giantswarm`
-# as our next release (FORK.md, "Release scheme"). A re-pin onto a new upstream
-# release vX.Y.Z gets vX.Y.Z-gs.1, a merged pull request the next -gs.N.
+# as our next release (FORK.md, "Release scheme"). X.Y.Z is the upstream
+# release the branch sits on, or the next minor when it sits on a later commit of
+# upstream's master.
 # Changes that don't go into the image get no release
 # (scripts/fork/next-release.sh). CircleCI publishes the tag.
 #
