@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for repin.sh. Each test builds throwaway repositories in a temporary
+# Tests for repin.sh, take-candidate.sh and next-release.sh. Each test builds throwaway repositories in a temporary
 # directory: `upstream` with release tags, `origin` with the consumed branch,
 # and a clone of origin to run repin.sh in.
 #
@@ -178,11 +178,164 @@ test_reports_a_conflicting_carried_commit() {
   grep -qx 'conflict_subject=feat: our change to go.mod' "$tmp/report.env" || fail "want the conflict to name our commit: $(cat "$tmp/report.env")"
 }
 
+# Builds upstream with v1.0.0 on master, the patch release v1.0.1 on its own
+# branch, and one more commit on master. The consumed branch sits on v1.0.1.
+setup_master_line() { # setup_master_line <tmp> <extra commands for upstream's master>
+  local tmp=$1 extra=${2:-true}
+  git init -q -b master "$tmp/upstream"
+  (
+    cd "$tmp/upstream"
+    mkdir -p cmd/dex
+    # shellcheck disable=SC2016
+    commit_file cmd/dex/config.go 'A string `json:"allowedAudiences"`' 'initial'
+    git tag v1.0.0
+    git switch -q -c v1.0.x
+    commit_file fix.txt 'fix' 'fix: a bug'
+    git tag v1.0.1
+    git switch -q master
+    commit_file new.txt 'new' 'feat: something new'
+    eval "$extra"
+  )
+  git clone -q "$tmp/upstream" "$tmp/seed"
+  (
+    cd "$tmp/seed"
+    git switch -q -c giantswarm v1.0.1
+    commit_file ours.txt 'our patch' 'feat: our patch'
+  )
+  git clone -q --bare "$tmp/seed" "$tmp/origin.git"
+  git clone -q "$tmp/origin.git" "$tmp/work"
+  git -C "$tmp/work" remote add upstream "$tmp/upstream"
+}
+
+run_script() { # run_script <tmp> <script> [VAR=value...]: runs it in "$tmp/work", prints its exit code
+  local tmp=$1 script=$2 status=0
+  shift 2
+  (cd "$tmp/work" && env CANDIDATE=sync/test REPORT="$tmp/report.md" REPORT_ENV="$tmp/report.env" "$@" \
+    "$here/$script" > "$tmp/out" 2>&1) || status=$?
+  echo "$status"
+}
+
+land() { # land <tmp>: makes the candidate the consumed branch, as the sync does
+  git -C "$1/work" push -q --force origin sync/test:refs/heads/giantswarm
+}
+
+test_moves_from_a_patch_release_onto_master() {
+  local tmp status
+  tmp=$(mktemp -d)
+  trap 'cd /; rm -rf "$tmp"' RETURN
+  setup_master_line "$tmp"
+
+  status=$(run_script "$tmp" repin.sh)
+
+  [ "$status" -eq 0 ] || fail "master: repin.sh exited $status, want 0: $(cat "$tmp/out")"
+  local master
+  master=$(git -C "$tmp/upstream" rev-parse master)
+  grep -qx 'pin_tag=v1.0.1' "$tmp/report.env" || fail "master: want the previous pin v1.0.1: $(cat "$tmp/report.env")"
+  grep -qx "target_tag=master-${master:0:7}" "$tmp/report.env" || fail "master: want the new pin named after its commit: $(cat "$tmp/report.env")"
+  ! grep -q '^review=' "$tmp/report.env" || fail "master: want no review without a breaking change: $(cat "$tmp/report.md")"
+  [ "$(git -C "$tmp/work" log --format=%s "$master..sync/test")" = 'feat: our patch' ] || fail "master: want only our patch on top of master"
+
+  land "$tmp"
+  status=$(run_script "$tmp" repin.sh)
+  grep -qx 'status=up-to-date' "$tmp/report.env" || fail "master: want a second run to do nothing: $(cat "$tmp/report.env" "$tmp/out")"
+}
+
+test_names_releases_after_the_next_minor_on_master() {
+  local tmp
+  tmp=$(mktemp -d)
+  trap 'cd /; rm -rf "$tmp"' RETURN
+  setup_master_line "$tmp"
+  next() { (cd "$tmp/work" && "$here/next-release.sh" "$1"); }
+  git -C "$tmp/work" fetch -q --tags upstream
+
+  [ "$(next origin/giantswarm)" = 'tag=v1.0.1-gs.1' ] || fail "releases: on v1.0.1 got $(next origin/giantswarm)"
+  run_script "$tmp" repin.sh > /dev/null
+  [ "$(next sync/test)" = 'tag=v1.1.0-gs.1' ] || fail "releases: on master got $(next sync/test)"
+  git -C "$tmp/work" tag v1.1.0-gs.1 sync/test
+  land "$tmp"
+
+  # Upstream releases v1.1.0: the line keeps counting on it.
+  (cd "$tmp/upstream" && commit_file more.txt 'more' 'feat: more' && git tag v1.1.0)
+  run_script "$tmp" repin.sh > /dev/null
+  grep -qx 'target_tag=v1.1.0' "$tmp/report.env" || fail "releases: want the pin named v1.1.0: $(cat "$tmp/report.env")"
+  [ "$(next sync/test)" = 'tag=v1.1.0-gs.2' ] || fail "releases: on v1.1.0 got $(next sync/test)"
+}
+
+test_asks_for_a_review_of_breaking_changes() {
+  local tmp change want
+  while IFS='|' read -r change want; do
+    tmp=$(mktemp -d)
+    setup_master_line "$tmp" "$change"
+    [ "$(run_script "$tmp" repin.sh)" -eq 0 ] || fail "review: repin.sh failed: $(cat "$tmp/out")"
+    grep -qx 'review=true' "$tmp/report.env" || fail "review: want review=true after: $change"
+    grep -qF -- "$want" "$tmp/report.md" || fail "review: want '$want' in the report: $(cat "$tmp/report.md")"
+    rm -rf "$tmp"
+  done << 'EOF'
+commit_file a.txt a 'fix(oidc)!: enforce the list'|fix(oidc)!: enforce the list
+commit_file a.txt a "$(printf 'fix: stricter\n\nBREAKING CHANGE: rejects more')"|fix: stricter
+commit_file cmd/dex/config.go 'A string `json:"audiences"`' 'refactor: one entry per audience'|configuration key gone: `allowedAudiences`
+EOF
+}
+
+test_never_moves_back() {
+  local tmp ref
+  tmp=$(mktemp -d)
+  trap 'cd /; rm -rf "$tmp"' RETURN
+  setup_master_line "$tmp"
+  local old
+  old=$(git -C "$tmp/upstream" rev-parse master)
+  (cd "$tmp/upstream" && commit_file more.txt 'more' 'feat: more')
+  run_script "$tmp" repin.sh > /dev/null
+  land "$tmp"
+
+  for ref in v1.0.0 v1.0.1 latest "$old"; do
+    [ "$(run_script "$tmp" repin.sh UPSTREAM_REF="$ref")" -eq 1 ] || fail "back: want ${ref} refused"
+    grep -q 'only moves forward' "$tmp/out" || fail "back: want the reason for ${ref}: $(cat "$tmp/out")"
+  done
+}
+
+test_refuses_a_target_outside_upstream() {
+  local tmp ref
+  tmp=$(mktemp -d)
+  trap 'cd /; rm -rf "$tmp"' RETURN
+  setup_master_line "$tmp"
+
+  for ref in v9.9.9 giantswarm "$(git -C "$tmp/seed" rev-parse giantswarm)"; do
+    [ "$(run_script "$tmp" repin.sh UPSTREAM_REF="$ref")" -eq 1 ] || fail "outside: want ${ref} refused: $(cat "$tmp/out")"
+  done
+}
+
+# A candidate that waited for a review lands at the commit it was made for,
+# although upstream's master has moved on.
+test_takes_a_candidate_on_a_master_commit() {
+  local tmp target
+  tmp=$(mktemp -d)
+  trap 'cd /; rm -rf "$tmp"' RETURN
+  setup_master_line "$tmp"
+  run_script "$tmp" repin.sh > /dev/null
+  target=$(git -C "$tmp/upstream" rev-parse master)
+  git -C "$tmp/work" push -q origin sync/test
+  git -C "$tmp/work" checkout -q --detach
+  (cd "$tmp/upstream" && commit_file more.txt 'more' 'feat: more')
+  # take-candidate.sh runs hunks.py from the checkout.
+  mkdir -p "$tmp/work/scripts/fork" && cp "$here/hunks.py" "$tmp/work/scripts/fork/"
+
+  [ "$(run_script "$tmp" take-candidate.sh UPSTREAM_REF="$target")" -eq 0 ] || fail "candidate: want it taken: $(cat "$tmp/out" "$tmp/report.md")"
+  grep -qx 'status=rebased' "$tmp/report.env" || fail "candidate: want status=rebased: $(cat "$tmp/report.env")"
+  [ "$(run_script "$tmp" take-candidate.sh UPSTREAM_REF=master)" -eq 1 ] || fail "candidate: want it refused for a newer master"
+}
+
 test_drops_carried_commits_that_the_release_contains
 test_reports_a_conflicting_carried_commit
 test_keeps_an_empty_carried_commit
 test_folds_an_amend_that_only_rewords
 test_drops_released_commits_with_abbreviated_commands
+test_moves_from_a_patch_release_onto_master
+test_names_releases_after_the_next_minor_on_master
+test_asks_for_a_review_of_breaking_changes
+test_never_moves_back
+test_refuses_a_target_outside_upstream
+test_takes_a_candidate_on_a_master_commit
 
 [ "$failed" -eq 0 ] && echo "ok repin_test.sh"
 exit "$failed"

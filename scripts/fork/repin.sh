@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # The git half of the re-pin (FORK.md, "Re-pin"): rebase the consumed branch's
-# carried commits onto an upstream release into a candidate branch and report.
+# carried commits onto a newer upstream commit into a candidate branch and report.
 # Pushing, testing and landing the candidate belong to the sync workflow, or
 # to the person running the same steps by hand.
 #
-#   CONSUMED=giantswarm UPSTREAM_REMOTE=upstream UPSTREAM_REF=latest \
-#   CANDIDATE=sync/upstream-<date>-<tag> scripts/fork/repin.sh
+#   CONSUMED=giantswarm UPSTREAM_REMOTE=upstream UPSTREAM_REF=master \
+#   CANDIDATE=sync/upstream-<date>-<pin> scripts/fork/repin.sh
 #
-# UPSTREAM_REF is an upstream release tag (vX.Y.Z), or `latest` for the newest.
+# UPSTREAM_REF is `master` for the head of upstream's master, a commit on it, an
+# upstream release tag (vX.Y.Z), or `latest` for the newest release.
 #
 # Exit 0: the candidate branch exists locally (status=rebased) or nothing is to
-# do (status=up-to-date). Exit 2: a carried commit conflicts (status=conflict).
+# do (status=up-to-date). With review=true a person must look at the result
+# before it lands, and the report says why. Exit 2: a carried commit conflicts (status=conflict).
 # The rebase is aborted and the working tree is back on the consumed head.
 # Exit 3: the rebase lost a carried hunk that ACCEPT_HUNKS does not name
 # (status=lost-hunks, each named in the report). The candidate is not pushed.
@@ -19,7 +21,7 @@ set -euo pipefail
 
 CONSUMED=${CONSUMED:-giantswarm}
 UPSTREAM_REMOTE=${UPSTREAM_REMOTE:-upstream}
-UPSTREAM_REF=${UPSTREAM_REF:-latest}
+UPSTREAM_REF=${UPSTREAM_REF:-master}
 REPORT=${REPORT:-repin-report.md}
 REPORT_ENV=${REPORT_ENV:-repin-report.env}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -27,18 +29,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "${here}/releases.sh"
 
 git fetch -q origin "$CONSUMED"
-git fetch -q "$UPSTREAM_REMOTE" '+refs/tags/v*:refs/tags/v*'
+git fetch -q "$UPSTREAM_REMOTE" "+refs/heads/master:refs/remotes/${UPSTREAM_REMOTE}/master" '+refs/tags/v*:refs/tags/v*'
 head=$(git rev-parse "origin/$CONSUMED")
-pin_tag=$(pinned_release "$head")
-target_tag=$UPSTREAM_REF
-[ "$target_tag" != latest ] || target_tag=$(newest_release)
-is_release "$target_tag" || { echo "UPSTREAM_REF ${target_tag} is not an upstream release tag vX.Y.Z" >&2; exit 1; }
-if older_release "$target_tag" "$pin_tag"; then
+pin=$(pinned_commit "$head")
+target=$(resolve_target "$UPSTREAM_REF")
+pin_tag=$(pin_name "$pin")
+target_tag=$(pin_name "$target")
+if moves_back "$target" "$pin"; then
   echo "UPSTREAM_REF ${target_tag} is older than the pin ${pin_tag}: a re-pin only moves forward" >&2
   exit 1
 fi
-pin=$(git rev-parse "${pin_tag}^{commit}")
-target=$(git rev-parse "${target_tag}^{commit}")
 CANDIDATE=${CANDIDATE:-sync/upstream-$(date -u +%Y%m%d)-${target_tag}}
 
 short() { git rev-parse --short=7 "$1"; }
@@ -61,7 +61,7 @@ env_out candidate "$CANDIDATE"
 
 {
   printf '### Re-pin `%s` onto upstream `%s`\n\n' "$CONSUMED" "$target_tag"
-  printf '| | release | commit | date |\n|---|---|---|---|\n'
+  printf '| | pin | commit | date |\n|---|---|---|---|\n'
   printf '| previous pin | `%s` | `%s` | %s |\n' "$pin_tag" "$(short "$pin")" "$(cdate "$pin")"
   printf '| new pin | `%s` | `%s` | %s |\n' "$target_tag" "$(short "$target")" "$(cdate "$target")"
   printf '| consumed head before | | `%s` | %s |\n\n' "$(short "$head")" "$(cdate "$head")"
@@ -77,7 +77,7 @@ if [ "$pin" = "$target" ]; then
   exit 0
 fi
 
-# Upstream commits in the new release and not in the pinned one, by patch id:
+# Upstream commits in the new pin and not in the previous one, by patch id:
 # names the upstream commit a dropped carried commit was merged as. Upstream
 # cuts patch releases on a v*.x branch, so the pin need not be an ancestor of
 # the target, and the carried commits are pin..head, not merge-base..head.
@@ -183,6 +183,12 @@ fi
 if ! "${here}/hunks.py" "$pin" "$head" "$new_head" >> "$REPORT" 2>&1; then
   env_out status lost-hunks
   exit 3
+fi
+
+reasons=$(review_reasons "$pin" "$target")
+if [ -n "$reasons" ]; then
+  printf '#### Needs a review\n\n%s\n\n' "$reasons" >> "$REPORT"
+  env_out review true
 fi
 
 env_out status rebased
