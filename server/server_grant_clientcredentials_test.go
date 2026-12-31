@@ -134,6 +134,7 @@ func TestHandleClientCredentials(t *testing.T) {
 				Secret:                  "barfoo",
 				RedirectURIs:            []string{"https://example.com/callback"},
 				Name:                    "Test Client",
+				GrantTypes:              []string{"client_credentials"},
 				ClientCredentialsClaims: tc.clientCredentialsClaims,
 			})
 			require.NoError(t, err)

@@ -58,8 +58,8 @@ func TestClientCredentialsGrantPolicy(t *testing.T) {
 		wantStatus   int
 		wantError    string
 	}{
-		{name: "legacy", secret: "test-secret", wantStatus: http.StatusOK},
-		{name: "empty", grantTypes: []string{}, secret: "test-secret", wantStatus: http.StatusOK},
+		{name: "legacy", secret: "test-secret", wantStatus: http.StatusBadRequest, wantError: oauth2.UnauthorizedClient},
+		{name: "empty", grantTypes: []string{}, secret: "test-secret", wantStatus: http.StatusBadRequest, wantError: oauth2.UnauthorizedClient},
 		{name: "allowed", grantTypes: []string{oauth2.GrantTypeClientCredentials}, secret: "test-secret", wantStatus: http.StatusOK},
 		{name: "restricted", grantTypes: []string{oauth2.GrantTypeAuthorizationCode}, secret: "test-secret", wantStatus: http.StatusBadRequest, wantError: oauth2.UnauthorizedClient},
 		{name: "server disabled", grantTypes: []string{oauth2.GrantTypeClientCredentials}, serverGrants: []string{oauth2.GrantTypeAuthorizationCode}, secret: "test-secret", wantStatus: http.StatusBadRequest, wantError: oauth2.UnsupportedGrantType},

@@ -231,7 +231,7 @@ type Client struct {
 	AllowedConnectors []string `json:"allowedConnectors"`
 
 	// GrantTypes restricts the grants this client may use. Empty permits any
-	// grant enabled by the server.
+	// grant enabled by the server except client_credentials.
 	GrantTypes []string `json:"grantTypes,omitempty"`
 
 	// MFAChain is an ordered list of MFA authenticator IDs that a user must complete
@@ -284,8 +284,13 @@ func (c Client) RefreshBoundToSession() bool {
 	return c.RefreshTokenLifetime == RefreshTokenLifetimeSession
 }
 
-// AllowsGrantType reports whether the client's grant restrictions permit grantType.
+// AllowsGrantType reports whether the client's grant restrictions permit
+// grantType. A client without restrictions may use every grant except
+// client_credentials, which its list must name.
 func (c Client) AllowsGrantType(grantType string) bool {
+	if grantType == oauth2.GrantTypeClientCredentials {
+		return slices.Contains(c.GrantTypes, grantType)
+	}
 	return oauth2.GrantTypeAllowed(c.GrantTypes, grantType)
 }
 
